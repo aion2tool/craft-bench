@@ -72,7 +72,12 @@ let bad = 0; const check = (n, ok, v) => { if (!ok) bad++; console.log((ok ? 'ok
   check('done step shows materials as used', /used/.test(await ev(cnt('True Dragon Lord Ring', 'Wrathful Mind'))) && await ev(`!document.querySelector('#view .box.done input[data-got]')`), await ev(cnt('True Dragon Lord Ring', 'Wrathful Mind')));
   const s6 = await ev(cnt('White Dragon Lord Ring', 'Radiant Sapphire Gemstone')), s7 = await ev(cnt('Splendent White Dragon Lord Ring', 'Radiant Sapphire Gemstone'));
   check('stock not counted twice (3/5 then 0/1)', s6 === '3/5' && s7 === '0/1', [s6, s7]);
-  check('final box: 3 more Radiant Sapphire', await ev(`(()=>{const f=document.querySelector('#view .box.final'); const l=f&&[...f.querySelectorAll('.ml')].find(x=>x.textContent.includes('Radiant Sapphire Gemstone')); return !!l && l.querySelector('.mc').textContent.trim()==='3 more'})()`), await ev(`document.querySelector('#view .box.final')?.innerText`));
+  const npRow = mat => `(()=>{const r=[...document.querySelectorAll('#view .needp .np-row')].find(x=>x.querySelector('.mn')?.textContent.includes(${JSON.stringify(mat)})); return r?[r.querySelector('input').value,r.querySelector('.nd').textContent,r.querySelector('.lf').textContent].join('|'):null})()`;
+  check('top panel: Radiant Sapphire have 3, need 6, left 3', await ev(npRow('Radiant Sapphire Gemstone')) === '3|6|3', await ev(npRow('Radiant Sapphire Gemstone')));
+  check('top panel: Enhanced Hard need 17 (11 + 6)', await ev(npRow('Enhanced Hard Balaur Scale')) === '0|17|17', await ev(npRow('Enhanced Hard Balaur Scale')));
+  await ev(`(()=>{const i=document.querySelector('#view .needp input[data-stock="Radiant Odyle"]'); i.value='9'; i.dispatchEvent(new Event('input',{bubbles:true}))})(); 1`); await sleep(900);
+  check('typing in the panel recalculates', await ev(npRow('Radiant Odyle')) === '9|4|✓' && await ev(`document.activeElement?.dataset?.stock==='Radiant Odyle'`), await ev(npRow('Radiant Odyle')));
+  await ev(`S.stock['Radiant Odyle']=2; upd(); 1`);
   const tickTrue = on => `(()=>{const i=[...document.querySelectorAll('#view input[data-have]')].find(x=>x.dataset.have==='Splendent True Dragon Lord Ring'); i.checked=${on}; i.dispatchEvent(new Event('change',{bubbles:true}))})(); 1`;
   await ev(tickTrue(true));
   check('crafting step 5 spends its materials', await ev(`S.stock['True Dragon Lord Ring']===0 && S.stock['Enhanced Thick Balaur Scale']===4 && S.stock['Wrathful Mind']===2 && S.stock['Splendent True Dragon Lord Ring']===1`), await ev(`JSON.stringify(S.stock)`));

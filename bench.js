@@ -270,38 +270,46 @@ function stepCard(s, i, reached, rows) {
       <label class="haveit" title="${done ? 'Untick to undo' : 'Tick when you have crafted it: its materials come off your stock'}"><input type="checkbox" data-have="${esc(norm(nameOf(result)))}"${done ? ' checked' : ''}><span></span>I have it</label></div>
   </div>`;
 }
-/** Everything still short for the steps left, summed. Pieces an earlier step will craft aren't counted. */
-function stillNeeded(st, reached, rows) {
+/**
+ * Every material the steps left will use, summed (need), against your stock (have) → how many more to get.
+ * Pieces that an earlier remaining step crafts (e.g. the ring a step upgrades) aren't counted: you make them.
+ */
+function totalsLeft(st, reached, rows) {
   const out = {};
   st.forEach((s, i) => {
     if (i <= reached) return;
     const madeBefore = new Set(st.slice(reached + 1, i).map(x => norm(nameOf(x.id))));
     for (const x of rows[i]) {
       if (madeBefore.has(x.k)) continue;
-      const o = out[x.k] ||= { m: x.m, need: 0, got: 0 };
-      o.need += x.need; o.got += x.got;
+      (out[x.k] ||= { m: x.m, k: x.k, need: 0, transfer: x.transfer }).need += x.need;
     }
   });
-  return Object.values(out).filter(o => o.got < o.need);
+  return Object.values(out).map(o => { const h = Math.max(0, +S.stock[o.k] || 0); return { ...o, have: h, left: Math.max(0, up1(o.need - h)) }; });
 }
-function finalCard(st, reached, rows) {
-  const left = stillNeeded(st, reached, rows);
-  return `<div class="box final">
-    <div class="bx-h"><span class="no">★</span><span class="kind">Still needed</span></div>
-    <div class="bx-item">${icon(S.target, 'm')}<div><div class="muted small">To finish</div><div class="bx-name">${nm(S.target)}</div></div></div>
-    <div class="bx-sub">${left.length ? `Short on ${left.length} material${left.length > 1 ? 's' : ''}` : 'Materials'}</div>
-    <div class="bx-mats">${left.length ? left.map(o => `<div class="ml short">${icon(o.m, 's')}<div class="mn">${nm(o.m)}<div class="subr">have ${fmt(o.got)} of ${fmt(o.need)}</div></div>
-      <div class="mc">${fmt(up1(o.need - o.got))} more</div></div>`).join('')
-      : '<p class="ok" style="padding:8px 4px">✓ You have everything for the steps left.</p>'}</div>
-  </div>`;
+/** Panel above the first craft box: what the rest of the line needs, what you have, what's left to get. */
+function needPanel(st, reached, rows) {
+  const all = totalsLeft(st, reached, rows), short = all.filter(o => o.left > 0);
+  const list = [...short, ...all.filter(o => !o.left)];
+  const from = reached + 2, to = st.length;
+  return `<section class="needp">
+    <div class="np-h">${icon(S.target, 'm')}<div class="np-t"><div class="muted small">Materials to finish · step${from < to ? `s ${from}–${to}` : ` ${to}`}</div>
+      <div class="bx-name">${nm(S.target)}</div></div>
+      <div class="np-sum">${short.length ? `<b class="warn">${short.length}</b> to get · <b class="ok">${all.length - short.length}</b> ready`
+        : '<b class="ok">✓ You have everything</b>'}</div></div>
+    <div class="np-grid"><div class="np-row np-head"><span></span><span>Material</span><span>Have</span><span>Need</span><span>Left</span></div>
+    ${list.map(o => { const sub = !o.transfer && recipeFor(o.m) && !isGear(o.m) ? RC[recipeFor(o.m)] : null;
+      return `<div class="np-row${o.left ? ' short' : ''}">${icon(o.m, 's')}<span class="mn">${o.transfer ? '<span class="tag">Transfer</span> ' : ''}${nm(o.m)}
+      ${sub && o.left ? `<span class="subr">each from ${sub.m.map(([x, n]) => `${n} ${esc(norm(nameOf(x)))}`).join(' + ')}</span>` : ''}</span>
+      <input type="number" min="0" data-stock="${esc(o.k)}" value="${o.have}" title="How many you have">
+      <span class="nd">${fmt(up1(o.need))}</span><span class="lf">${o.left ? fmt(o.left) : '✓'}</span></div>`; }).join('')}</div>
+  </section>`;
 }
 function renderSteps() {
   const st = stages(S.target), reached = progress(st);
   if (!st.length) { $('#view').innerHTML = '<p class="muted">This item has no crafting recipe.</p>'; return; }
   const rows = allocate(st, reached), finished = reached >= st.length - 1;
-  $('#view').innerHTML = (finished ? `<p class="alldone">✓ You have ${nm(S.target)}. Nothing left to craft.</p>` : '')
-    + `<div class="flow">${st.map((s, k) => (k ? '<div class="arrow">➜</div>' : '') + stepCard(s, k, reached, rows[k])).join('')}`
-    + (finished ? '' : '<div class="arrow">➜</div>' + finalCard(st, reached, rows)) + '</div>';
+  $('#view').innerHTML = (finished ? `<p class="alldone">✓ You have ${nm(S.target)}. Nothing left to craft.</p>` : needPanel(st, reached, rows))
+    + `<div class="flow">${st.map((s, k) => (k ? '<div class="arrow">➜</div>' : '') + stepCard(s, k, reached, rows[k])).join('')}</div>`;
 }
 
 function renderTotals() {
@@ -366,6 +374,19 @@ $('#search').oninput = () => renderBrowser();
 $('#cats').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; $('#search').value = ''; S.cat = b.dataset.cat; S.target = topOfCat(S.cat); upd(); };
 $('#items').onclick = e => { const d = e.target.closest('[data-id]'); if (!d) return; S.target = +d.dataset.id; S.cat = IT[S.target].c; upd(); };
 $('#tabs').onclick = e => { const b = e.target.closest('[data-view]'); if (!b) return; S.view = b.dataset.view; upd(); };
+// Have boxes recalculate while you type (short pause), keeping the cursor in the box you're typing in
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.stock;
+  if (k == null) return;
+  S.stock[k] = Math.max(0, +e.target.value || 0);
+  clearTimeout(document.typing);
+  document.typing = setTimeout(() => {
+    const inPanel = !!e.target.closest('.needp'), pos = e.target.selectionStart;
+    upd();
+    const sel = `${inPanel ? '.needp ' : ''}input[data-stock="${CSS.escape(k)}"]`, el = document.querySelector(sel);
+    if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (_) {} }
+  }, 500);
+});
 // every Have / Price box
 document.addEventListener('change', e => {
   const hv = e.target.dataset && e.target.dataset.have;

@@ -238,8 +238,22 @@ td.craft{color:#ff8fd0;font-weight:600}
 .ml .mc{font-size:15px;font-weight:700;white-space:nowrap}
 .ml.short .mc{color:var(--red)}
 .ml.used .mc{font-size:12px;font-weight:600;color:var(--dim)}
-.box.final{border-color:#6fa8ff66;opacity:1}
-.box.final .bx-h .no{background:#1b2c4a;color:var(--blue)}
+/* "Materials to finish" panel above the craft boxes */
+.needp{margin:0 0 14px;background:linear-gradient(#141a24,#0d1118);border:2px solid #6fa8ff55;border-radius:12px;overflow:hidden}
+.np-h{display:flex;align-items:center;gap:12px;padding:10px 14px;background:linear-gradient(#1a2333,#141b27);border-bottom:1px solid #2a3344}
+.np-t{flex:1;min-width:0}
+.np-sum{font-size:14px;white-space:nowrap}
+.np-sum .warn{color:var(--red)}
+.np-grid{columns:400px 3;column-gap:26px;padding:4px 12px 8px}
+.np-row{display:grid;grid-template-columns:32px minmax(0,1fr) 64px 46px 52px;gap:8px;align-items:center;padding:5px 2px;border-top:1px solid #ffffff08;font-size:13px;break-inside:avoid}
+.np-row .mn{font-weight:600;line-height:1.25;min-width:0}
+.np-row .subr{display:block;font-size:11px;font-weight:400;color:var(--dim)}
+.np-row input{width:100%;padding:3px 5px;text-align:right}
+.np-row .nd{text-align:right;color:var(--dim);font-weight:700}
+.np-row .lf{text-align:right;font-weight:800;color:var(--green)}
+.np-row.short .lf{color:var(--red)}
+.np-head{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);border-top:0}
+.np-head span:nth-child(n+3){text-align:right}
 .bx-tip{margin:0 12px 8px;padding:6px 9px;border-radius:7px;background:#ffffff06;font-size:12px;color:var(--dim)}
 .bx-f{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-top:1px solid #2a3344;background:#0b0e14;font-size:13px;font-weight:600}
 button.sm{padding:4px 10px;font-size:12.5px}
