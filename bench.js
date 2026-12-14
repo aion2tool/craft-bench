@@ -223,33 +223,85 @@ function stepTip(s) {
 function gotBox(k, need, h) {
   return `<label class="got" title="${h >= need ? 'You have enough. Untick to undo' : 'Tick if you have all ' + fmt(need)}"><input type="checkbox" data-got="${esc(k)}" data-need="${need}"${h >= need ? ' checked' : ''}><span></span></label>`;
 }
-function matLine(m, need, transfer) {
-  const h = have(m), short = h < need, sub = !transfer && (recipeFor(m) && !isGear(m)) ? RC[recipeFor(m)] : null;
-  return `<div class="ml${short ? ' short' : ''}">${icon(m, 's')}<div class="mn">${transfer ? '<span class="tag">Transfer Material</span>' : ''}${nm(m)}
-      ${sub ? `<div class="subr">craft from ${sub.m.map(([x, n]) => `${n} ${esc(norm(nameOf(x)))}`).join(' + ')}</div>` : ''}</div>
-    <div class="mc">${gotBox(norm(nameOf(m)), need, h)}${fmt(h)}/${fmt(need)}</div></div>`;
+/** What one craft of a step uses: [item, amount, isTransfer]. */
+const stepMats = s => { const r = RC[s.rid]; return (r.t ? [[r.t, 1, true]] : []).concat(r.m.map(([m, x]) => [m, x, false])); };
+
+/**
+ * Shares your stock out over the steps still to do, in order, so the same materials are never counted
+ * twice (3 gemstones = 3/5 in step 6, then 0/1 in step 7, not 3/1 ✓ again). Finished steps use nothing
+ * from your stock: their materials are already spent.
+ */
+function allocate(st, reached) {
+  const pool = {}, rows = [];
+  st.forEach((s, i) => {
+    rows[i] = stepMats(s).map(([m, need, transfer]) => {
+      const k = norm(nameOf(m)), stock = Math.max(0, +S.stock[k] || 0);
+      if (i <= reached) return { m, k, need, transfer, used: true };
+      if (!(k in pool)) pool[k] = stock;
+      const got = Math.min(pool[k], need), before = stock - pool[k];
+      pool[k] -= got;
+      return { m, k, need, transfer, got, before };
+    });
+  });
+  return rows;
 }
-function stepCard(s, i, reached) {
+function matLine(row) {
+  const { m, k, need, transfer } = row, sub = !transfer && (recipeFor(m) && !isGear(m)) ? RC[recipeFor(m)] : null;
+  const name = `<div class="mn">${transfer ? '<span class="tag">Transfer Material</span>' : ''}${nm(m)}
+      ${sub ? `<div class="subr">craft from ${sub.m.map(([x, n]) => `${n} ${esc(norm(nameOf(x)))}`).join(' + ')}</div>` : ''}</div>`;
+  if (row.used) return `<div class="ml used">${icon(m, 's')}${name}<div class="mc" title="Already spent on this craft">used ${fmt(need)}</div></div>`;
+  // the ✓ box covers this step AND the earlier steps that share the same material
+  return `<div class="ml${row.got < need ? ' short' : ''}">${icon(m, 's')}${name}
+    <div class="mc">${gotBox(k, row.before + need, Math.max(0, +S.stock[k] || 0))}${fmt(row.got)}/${fmt(need)}</div></div>`;
+}
+function stepCard(s, i, reached, rows) {
   const r = RC[s.rid], done = i <= reached, isNext = i === reached + 1;
-  const result = s.id, makes = s.kind === 'combo' ? r.p : s.id;
-  const canCraft = (!r.t || have(r.t) >= 1) && r.m.every(([m, x]) => have(m) >= x);
+  const result = s.id;
+  const canCraft = rows.every(x => x.used || x.got >= x.need);
   const sure = guaranteed(s.rid) ? '<span class="badge b-sure">100%</span>' : '';
   const tip = stepTip(s);
   return `<div class="box${done ? ' done' : ''}${isNext ? ' next' : ''}">
     <div class="bx-h"><span class="no">${done ? '✓' : i + 1}</span><span class="kind">${stepTitle(s)}</span>${sure}</div>
     <div class="bx-item">${icon(result, 'm')}<div><div class="bx-name">${nm(result)}</div></div></div>
     <div class="bx-sub">Crafting Materials</div>
-    <div class="bx-mats">${r.t ? matLine(r.t, 1, true) : ''}${r.m.map(([m, x]) => matLine(m, x, false)).join('')}</div>
+    <div class="bx-mats">${rows.map(matLine).join('')}</div>
     ${tip ? `<div class="bx-tip">${tip}</div>` : ''}
     <div class="bx-f"><span class="${done ? 'ok' : isNext ? (canCraft ? 'ok' : 'warn') : 'muted'}">${done ? 'Done' : isNext ? (canCraft ? 'Ready to craft' : 'Missing materials') : 'Later'}</span>
-      <label class="haveit"><input type="checkbox" data-have="${esc(norm(nameOf(result)))}"${done ? ' checked' : ''}><span></span>I have it</label></div>
+      <label class="haveit" title="${done ? 'Untick to undo' : 'Tick when you have crafted it: its materials come off your stock'}"><input type="checkbox" data-have="${esc(norm(nameOf(result)))}"${done ? ' checked' : ''}><span></span>I have it</label></div>
+  </div>`;
+}
+/** Everything still short for the steps left, summed. Pieces an earlier step will craft aren't counted. */
+function stillNeeded(st, reached, rows) {
+  const out = {};
+  st.forEach((s, i) => {
+    if (i <= reached) return;
+    const madeBefore = new Set(st.slice(reached + 1, i).map(x => norm(nameOf(x.id))));
+    for (const x of rows[i]) {
+      if (madeBefore.has(x.k)) continue;
+      const o = out[x.k] ||= { m: x.m, need: 0, got: 0 };
+      o.need += x.need; o.got += x.got;
+    }
+  });
+  return Object.values(out).filter(o => o.got < o.need);
+}
+function finalCard(st, reached, rows) {
+  const left = stillNeeded(st, reached, rows);
+  return `<div class="box final">
+    <div class="bx-h"><span class="no">★</span><span class="kind">Still needed</span></div>
+    <div class="bx-item">${icon(S.target, 'm')}<div><div class="muted small">To finish</div><div class="bx-name">${nm(S.target)}</div></div></div>
+    <div class="bx-sub">${left.length ? `Short on ${left.length} material${left.length > 1 ? 's' : ''}` : 'Materials'}</div>
+    <div class="bx-mats">${left.length ? left.map(o => `<div class="ml short">${icon(o.m, 's')}<div class="mn">${nm(o.m)}<div class="subr">have ${fmt(o.got)} of ${fmt(o.need)}</div></div>
+      <div class="mc">${fmt(up1(o.need - o.got))} more</div></div>`).join('')
+      : '<p class="ok" style="padding:8px 4px">✓ You have everything for the steps left.</p>'}</div>
   </div>`;
 }
 function renderSteps() {
   const st = stages(S.target), reached = progress(st);
   if (!st.length) { $('#view').innerHTML = '<p class="muted">This item has no crafting recipe.</p>'; return; }
-  $('#view').innerHTML = (reached >= st.length - 1 ? `<p class="alldone">✓ You have ${nm(S.target)}. Nothing left to craft.</p>` : '')
-    + `<div class="flow">${st.map((s, k) => (k ? '<div class="arrow">➜</div>' : '') + stepCard(s, k, reached)).join('')}</div>`;
+  const rows = allocate(st, reached), finished = reached >= st.length - 1;
+  $('#view').innerHTML = (finished ? `<p class="alldone">✓ You have ${nm(S.target)}. Nothing left to craft.</p>` : '')
+    + `<div class="flow">${st.map((s, k) => (k ? '<div class="arrow">➜</div>' : '') + stepCard(s, k, reached, rows[k])).join('')}`
+    + (finished ? '' : '<div class="arrow">➜</div>' + finalCard(st, reached, rows)) + '</div>';
 }
 
 function renderTotals() {
@@ -274,6 +326,29 @@ function renderTotals() {
   $('#kisenalT').onclick = () => { Object.assign(S.prices, KISENAL.prices); S.priceNote = KISENAL.note; upd(); toast('Kisenal prices filled in', 'ok'); };
 }
 
+/**
+ * "I have it" on a step = you crafted it: what that craft used comes off your stock (only what you have),
+ * including the piece it upgrades. Remembered in S.used so unticking or Undo gives it back.
+ */
+function crafted(st, i, hv) {
+  const used = {}, prevHave = S.stock[hv] || 0;
+  if (i >= 0 && !have(st[i].id)) for (const [m, need] of stepMats(st[i])) {
+    const k = norm(nameOf(m)), t = Math.min(Math.max(0, +S.stock[k] || 0), need);
+    if (t > 0) { S.stock[k] -= t; used[k] = (used[k] || 0) + t; }
+  }
+  S.stock[hv] = Math.max(1, prevHave);
+  if (!Object.keys(used).length) return;
+  (S.used ||= {})[hv] = used;
+  toast(`<span>Crafted <b>${esc(hv)}</b>: took ${Object.entries(used).map(([k, q]) => `${fmt(q)} ${esc(k)}`).join(', ')} off your stock</span>
+    <button class="ghost sm" id="undoCraft">Undo</button>`, 'ok');
+  const b = $('#undoCraft');
+  if (b) b.onclick = () => {
+    for (const [k, q] of Object.entries(used)) S.stock[k] = (S.stock[k] || 0) + q;
+    S.stock[hv] = prevHave; if (S.used) delete S.used[hv];
+    $('#toast').classList.remove('show'); upd();
+  };
+}
+
 // ---------------------------------------------------------------- render + events
 function upd() { save(); render(); }
 function render() {
@@ -283,7 +358,7 @@ function render() {
 }
 function toast(html, cls) {
   const t = $('#toast'); t.innerHTML = `<div class="tb ${cls || ''}">${html}</div>`; t.classList.add('show');
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), html.includes('Undo') ? 9000 : 2600);
 }
 
 $('#facSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.fac = b.dataset.f; S.target = null; upd(); };
@@ -294,9 +369,17 @@ $('#tabs').onclick = e => { const b = e.target.closest('[data-view]'); if (!b) r
 // every Have / Price box
 document.addEventListener('change', e => {
   const hv = e.target.dataset && e.target.dataset.have;
-  if (hv != null) {   // ticked: you have this piece. Unticked: you have neither it nor anything after it in the line
-    if (e.target.checked) S.stock[hv] = Math.max(1, S.stock[hv] || 0);
-    else { const st = stages(S.target), i = st.findIndex(x => norm(nameOf(x.id)) === hv); st.slice(Math.max(0, i)).forEach(x => { S.stock[norm(nameOf(x.id))] = 0; }); }
+  if (hv != null) {
+    const st = stages(S.target), i = st.findIndex(x => norm(nameOf(x.id)) === hv);
+    if (e.target.checked) crafted(st, i, hv);
+    else {   // unticked: you have neither it nor anything after it in the line; give back what those crafts used
+      const used = S.used || {};
+      st.slice(Math.max(0, i)).forEach(x => {
+        const k = norm(nameOf(x.id));
+        for (const [m, q] of Object.entries(used[k] || {})) S.stock[m] = (S.stock[m] || 0) + q;
+        delete used[k]; S.stock[k] = 0;
+      });
+    }
     upd(); return;
   }
   const got = e.target.dataset && e.target.dataset.got;
@@ -328,7 +411,7 @@ $('#clearPricesB').onclick = () => { if (!confirm('Remove every price in this pr
 
 // ---------------------------------------------------------------- profiles, backup, share
 const APP = 'craft-bench';
-const strip = p => { const { sel, showDone, prevStock, ...keep } = p; return keep; };   // UI-only fields stay local
+const strip = p => { const { sel, showDone, prevStock, used, ...keep } = p; return keep; };   // UI-only fields stay local
 function download(name, obj) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' }));

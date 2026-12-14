@@ -41,11 +41,11 @@ let bad = 0; const check = (n, ok, v) => { if (!ok) bad++; console.log((ok ? 'ok
   check('reject junk', await ev(`(()=>{try{profilesIn({foo:1});return false}catch(e){return true}})()`), 0);
   // step boxes + total materials
   await ev(`PROF.cur=0; S=PROF.list[0]; S.fac='Elyos'; S.target=null; S.view='steps'; S.showAll=false; S.stock={'Splendent White Dragon Lord Longsword':1}; upd(); 1`);
-  check('every craft box is shown (9)', await ev(`document.querySelectorAll('#view .box').length===9 && document.querySelectorAll('#view .box.done').length===7`), await ev(`document.querySelectorAll('#view .box').length`));
+  check('every craft box is shown (9)', await ev(`document.querySelectorAll('#view .box:not(.final)').length===9 && document.querySelectorAll('#view .box.done').length===7`), await ev(`document.querySelectorAll('#view .box:not(.final)').length`));
   check('next box is Wise, marked 100%', await ev(`(()=>{const b=document.querySelector('#view .box.next');return !!b && b.textContent.includes('Wise Dragon Lord Longsword') && b.textContent.includes('100%')})()`), 0);
   check('no combo/proc choices left', await ev(`!document.querySelector('[data-did]') && !document.querySelector('#crafted') && !document.querySelector('#view').textContent.includes('skip the next box')`), 0);
   await ev(`(()=>{const i=document.querySelector('#view .box.next input[data-have]'); i.checked=true; i.dispatchEvent(new Event('change',{bubbles:true}))})(); 1`);
-  check('"I have it" marks Wise owned, Splendent Wise box stays', await ev(`S.stock['Wise Dragon Lord Longsword']===1 && document.querySelectorAll('#view .box').length===9 && document.querySelector('#view .box.next').textContent.includes('Splendent Wise Dragon Lord Longsword')`), await ev(`document.querySelector('#view .box.next')?.textContent.slice(0,80)`));
+  check('"I have it" marks Wise owned, Splendent Wise box stays', await ev(`S.stock['Wise Dragon Lord Longsword']===1 && document.querySelectorAll('#view .box:not(.final)').length===9 && document.querySelector('#view .box.next').textContent.includes('Splendent Wise Dragon Lord Longsword')`), await ev(`document.querySelector('#view .box.next')?.textContent.slice(0,80)`));
   await ev(`(()=>{const i=[...document.querySelectorAll('#view input[data-have]')].find(x=>x.dataset.have==='Wise Dragon Lord Longsword'); i.checked=false; i.dispatchEvent(new Event('change',{bubbles:true}))})(); 1`);
   check('untick removes it again', await ev(`!S.stock['Wise Dragon Lord Longsword']`), 0);
   check('done boxes show ticked', await ev(`[...document.querySelectorAll('#view .box.done input[data-have]')].every(i=>i.checked)`), 0);
@@ -64,6 +64,21 @@ let bad = 0; const check = (n, ok, v) => { if (!ok) bad++; console.log((ok ? 'ok
   await ev(`document.querySelector('#tabs [data-view=steps]').click(); 1`);
   const sk = await ev(`(()=>{const b=[...document.querySelectorAll('#view .box input[data-got]')].find(i=>!i.checked); if(!b) return null; b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true})); return b.dataset.got+'|'+b.dataset.need})()`);
   check('tick in a step box', sk && await ev(`S.stock[${JSON.stringify(sk.split('|')[0])}]>=${+sk.split('|')[1]}`), sk);
+  // stock is shared out over the steps left, and "I have it" spends a step's materials (user's ring case)
+  await ev(`S.view='steps'; S.fac='Elyos'; S.stock={'True Dragon Lord Ring':1,"Artisan's Splendent Sapphire Ring":1,'Enhanced Thick Balaur Scale':8,'Wrathful Mind':4,
+    'Radiant Sapphire Gemstone':3,'Radiant Odyle':2,"Artisan's Ultimate Refining Stone":2}; S.used={};
+    S.target=+Object.keys(IT).find(k=>IT[k].n==='Splendent White Dragon Lord Ring'&&IT[k].f!=='Asmodian'); upd(); 1`);
+  const cnt = (box, mat) => `(()=>{const b=[...document.querySelectorAll('#view .box')].find(x=>x.querySelector('.bx-name')?.textContent.trim()===${JSON.stringify(box)}); const l=b&&[...b.querySelectorAll('.ml')].find(x=>x.querySelector('.mn').textContent.includes(${JSON.stringify(mat)})); return l?l.querySelector('.mc').textContent.trim():null})()`;
+  check('done step shows materials as used', /used/.test(await ev(cnt('True Dragon Lord Ring', 'Wrathful Mind'))) && await ev(`!document.querySelector('#view .box.done input[data-got]')`), await ev(cnt('True Dragon Lord Ring', 'Wrathful Mind')));
+  const s6 = await ev(cnt('White Dragon Lord Ring', 'Radiant Sapphire Gemstone')), s7 = await ev(cnt('Splendent White Dragon Lord Ring', 'Radiant Sapphire Gemstone'));
+  check('stock not counted twice (3/5 then 0/1)', s6 === '3/5' && s7 === '0/1', [s6, s7]);
+  check('final box: 3 more Radiant Sapphire', await ev(`(()=>{const f=document.querySelector('#view .box.final'); const l=f&&[...f.querySelectorAll('.ml')].find(x=>x.textContent.includes('Radiant Sapphire Gemstone')); return !!l && l.querySelector('.mc').textContent.trim()==='3 more'})()`), await ev(`document.querySelector('#view .box.final')?.innerText`));
+  const tickTrue = on => `(()=>{const i=[...document.querySelectorAll('#view input[data-have]')].find(x=>x.dataset.have==='Splendent True Dragon Lord Ring'); i.checked=${on}; i.dispatchEvent(new Event('change',{bubbles:true}))})(); 1`;
+  await ev(tickTrue(true));
+  check('crafting step 5 spends its materials', await ev(`S.stock['True Dragon Lord Ring']===0 && S.stock['Enhanced Thick Balaur Scale']===4 && S.stock['Wrathful Mind']===2 && S.stock['Splendent True Dragon Lord Ring']===1`), await ev(`JSON.stringify(S.stock)`));
+  check('next step now sees only what is left', await ev(cnt('White Dragon Lord Ring', 'Wrathful Mind')) === '2/2', await ev(cnt('White Dragon Lord Ring', 'Wrathful Mind')));
+  await ev(tickTrue(false));
+  check('untick gives the materials back', await ev(`S.stock['True Dragon Lord Ring']===1 && S.stock['Enhanced Thick Balaur Scale']===8 && S.stock['Wrathful Mind']===4 && !S.stock['Splendent True Dragon Lord Ring']`), await ev(`JSON.stringify(S.stock)`));
   // persistence after reload
   await send('Page.reload'); await sleep(2000);
   check('saved after reload, no welcome again', await ev(`PROF.list.length===2 && !document.querySelector('#welcome').open`), await ev('PROF.list.map(p=>p.name)'));

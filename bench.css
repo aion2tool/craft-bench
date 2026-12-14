@@ -171,8 +171,8 @@ dialog form{margin-top:16px;text-align:right}
 
 /* toast */
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(30px);opacity:0;transition:.25s;z-index:50;pointer-events:none}
-#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-#toast .tb{display:flex;align-items:center;gap:12px;padding:12px 18px;border-radius:12px;background:#11161f;border:1px solid var(--line2);box-shadow:0 12px 40px #000c;font-weight:600}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+#toast .tb{display:flex;align-items:center;gap:12px;width:max-content;max-width:min(720px,92vw);padding:12px 18px;border-radius:12px;background:#11161f;border:1px solid var(--line2);box-shadow:0 12px 40px #000c;font-weight:600}
 #toast .tb.combo{border-color:#ff8fd0;box-shadow:0 0 30px #ff8fd055;color:#ffd0ec}
 #toast .tb.ok{border-color:var(--green)}
 #toast .tb.fail{border-color:var(--red);color:#ffb3b3}
@@ -237,6 +237,9 @@ td.craft{color:#ff8fd0;font-weight:600}
 .ml .subr{font-size:11px;font-weight:400;color:var(--dim)}
 .ml .mc{font-size:15px;font-weight:700;white-space:nowrap}
 .ml.short .mc{color:var(--red)}
+.ml.used .mc{font-size:12px;font-weight:600;color:var(--dim)}
+.box.final{border-color:#6fa8ff66;opacity:1}
+.box.final .bx-h .no{background:#1b2c4a;color:var(--blue)}
 .bx-tip{margin:0 12px 8px;padding:6px 9px;border-radius:7px;background:#ffffff06;font-size:12px;color:var(--dim)}
 .bx-f{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-top:1px solid #2a3344;background:#0b0e14;font-size:13px;font-weight:600}
 button.sm{padding:4px 10px;font-size:12.5px}
